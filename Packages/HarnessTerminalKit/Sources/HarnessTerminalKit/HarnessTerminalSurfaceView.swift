@@ -2198,6 +2198,7 @@ public final class HarnessTerminalSurfaceView: NSView {
             // Removed from the window (pane closed / re-mounted): stop the blink timers so
             // they don't keep the run loop (and a dangling render) alive. The timers hold
             // `[weak self]`, so this is the teardown hook (no retain cycle either way).
+            endSelectionDrag()
             blinkTimer?.invalidate()
             blinkTimer = nil
             textBlinkTimer?.invalidate()
@@ -3283,6 +3284,10 @@ public final class HarnessTerminalSurfaceView: NSView {
     /// Last drag position reported, deduping to one report per cell (per pixel in SGR-pixel mode,
     /// where the program asked for that resolution).
     var lastReportedDrag: (x: Int, y: Int)?
+    /// Pointer (window space) while the left button holds a local selection, else nil.
+    var selectionDragPoint: NSPoint?
+    /// Scrolls while a selection drag is held above or below the grid.
+    var selectionAutoscrollTimer: Timer?
     /// Last grid cell reported for button-less motion, deduping any-event tracking to one
     /// report per cell crossed — AppKit delivers `mouseMoved` at event rate, and per-cell is
     /// the protocol's resolution (kept even in SGR-pixel mode so a wiggle inside one cell

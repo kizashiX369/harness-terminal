@@ -50,7 +50,8 @@ extension HarnessTerminalSurfaceView {
         scrollOffset = newOffset
         scrollFraction = newFraction
         // Selection is content-anchored (absolute buffer lines) — scrolling moves the viewport
-        // over it, never clears it (#161).
+        // over it, never clears it (#161). A held drag extends to what is now under the pointer.
+        extendSelectionToDragPoint()
         notifyScrollChanged(historyCount: historyCount)
         if offsetChanged {
             scheduleRender()

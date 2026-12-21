@@ -179,7 +179,9 @@ final class TerminalTextAnchorStore: @unchecked Sendable {
 
     func transformCells(_ map: (TerminalTextPosition) -> TerminalTextPosition?) {
         lock.lock(); defer { lock.unlock() }
-        revision &+= 1
+        // An erase or a shift changes which text sits in a cell, not where the cells are, so
+        // `revision` stays. Bumping it here made every coordinate captured before the edit
+        // unusable, and a pane whose program redraws often dropped scrolls and selections.
         for entry in cellAnchors.values {
             guard let anchor = entry.value, let previous = position(of: anchor) else { continue }
             anchor.absolutePosition = map(previous).map { .init(line: $0.line + origin, column: $0.column) }

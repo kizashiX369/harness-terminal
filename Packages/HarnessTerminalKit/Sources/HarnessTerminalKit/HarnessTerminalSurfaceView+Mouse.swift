@@ -113,6 +113,7 @@ extension HarnessTerminalSurfaceView {
     }
 
     func clearSelection() {
+        endSelectionDrag()
         selectionGranularity = .character
         selectionRectangular = false
         guard selectionStartAnchor != nil || selectionEndAnchor != nil else { return }
@@ -251,7 +252,53 @@ extension HarnessTerminalSurfaceView {
             selectionAnchor = (line: line, column: pos.column)
             selectionHead = (line: line, column: pos.column)
         }
+        selectionDragPoint = event.locationInWindow
         scheduleRender()
+    }
+
+    /// Move the selection head to the cell under the held pointer.
+    func extendSelectionToDragPoint() {
+        guard let point = selectionDragPoint, selectionAnchor != nil, let pos = cell(at: point) else { return }
+        selectionHead = (line: viewportTopBufferLine + pos.row, column: pos.column)
+    }
+
+    func endSelectionDrag() {
+        selectionDragPoint = nil
+        selectionAutoscrollTimer?.invalidate()
+        selectionAutoscrollTimer = nil
+    }
+
+    /// Lines to scroll per tick for a drag held outside the grid: positive above it, negative
+    /// below it, 0 inside. Farther out scrolls faster.
+    private func selectionAutoscrollLines() -> CGFloat {
+        guard let point = selectionDragPoint, selectionAnchor != nil, let renderer, rows > 0 else { return 0 }
+        let cellH = CGFloat(renderer.cellPixelHeight) / (window?.backingScaleFactor ?? 2.0)
+        guard cellH > 0 else { return 0 }
+        let fromTop = bounds.height - convert(point, from: nil).y - gridOriginPointsY
+        let gridHeight = CGFloat(rows) * cellH
+        let outside = fromTop < 0 ? -fromTop : min(0, gridHeight - fromTop)
+        guard outside != 0 else { return 0 }
+        let lines = min(4, 0.5 + abs(outside) / cellH / 4)
+        return outside > 0 ? lines : -lines
+    }
+
+    private func updateSelectionAutoscroll() {
+        guard selectionAutoscrollLines() != 0 else {
+            selectionAutoscrollTimer?.invalidate()
+            selectionAutoscrollTimer = nil
+            return
+        }
+        guard selectionAutoscrollTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            MainActor.assumeIsolated {
+                let lines = self.selectionAutoscrollLines()
+                guard lines != 0 else { self.updateSelectionAutoscroll(); return }
+                self.scrollByContinuous(lines: lines)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        selectionAutoscrollTimer = timer
     }
 
     /// The buffer-line span of the logical (soft-wrapped) line at viewport `row` — the lines a
@@ -346,12 +393,15 @@ extension HarnessTerminalSurfaceView {
             reportMouse(event, button: .left, kind: .drag)
             return
         }
-        guard selectionAnchor != nil, let pos = cell(at: event.locationInWindow) else { return }
-        selectionHead = (line: viewportTopBufferLine + pos.row, column: pos.column)
+        guard selectionAnchor != nil else { return }
+        selectionDragPoint = event.locationInWindow
+        extendSelectionToDragPoint()
+        updateSelectionAutoscroll()
         scheduleRender()
     }
 
     public override func mouseUp(with event: NSEvent) {
+        endSelectionDrag()
         if copyMode != nil { return }
         if isMouseReporting(event) {
             reportReleaseIfPressed(event, button: .left)
